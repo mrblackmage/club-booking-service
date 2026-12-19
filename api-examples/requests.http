@@ -1,0 +1,23 @@
+### 1. Создать пользователя (user-service через gateway)
+POST http://localhost:8080/users
+Content-Type: application/json
+
+{ "name": "player_1", "phone": "+79001112233" }
+
+### 2. Создать бронь (booking-service; внутри зовёт user + notification)
+POST http://localhost:8080/bookings
+Content-Type: application/json
+
+{
+  "userId": 1,
+  "seatId": "VIP-01",
+  "startTime": "2026-11-21T18:00:00Z",
+  "endTime": "2026-11-21T21:00:00Z",
+  "status": "active"
+}
+
+### 3. Получить все брони
+GET http://localhost:8080/bookings
+
+### 4. Health
+GET http://localhost:8080/health

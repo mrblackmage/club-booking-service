@@ -1,5 +1,4 @@
 services:
-  # PostgreSQL
   db:
     image: postgres:16
     container_name: club-booking-db
@@ -7,34 +6,74 @@ services:
       POSTGRES_DB: app
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: "1234"
-    ports:
-      - "5432:5432"
     volumes:
       - db_data:/var/lib/postgresql/data
+    networks:
+      - club-network
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d app"]
       interval: 5s
       timeout: 5s
-      retries: 5
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: club-booking-redis
+    volumes:
+      - redis_data:/data
     networks:
       - club-network
 
-  # API
-  api:
-    build: .
-    container_name: club-booking-api
-    ports:
-      - "8080:8080"
+  user-service:
+    build: ./services/user-service
+    container_name: user-service
     environment:
-      - ConnectionStrings__DefaultConnection=Host=db;Port=5432;Database=app;Username=postgres;Password=1234
+      ConnectionStrings__Default: "Host=db;Port=5432;Database=app;Username=postgres;Password=1234"
     depends_on:
       db:
         condition: service_healthy
     networks:
       - club-network
 
+  notification-service:
+    build: ./services/notification-service
+    container_name: notification-service
+    networks:
+      - club-network
+
+  booking-service:
+    build: ./services/club-booking-service
+    container_name: booking-service
+    environment:
+      ConnectionStrings__Default: "Host=db;Port=5432;Database=app;Username=postgres;Password=1234"
+      USER_SERVICE_URL: "http://user-service:8080"
+      NOTIFICATION_SERVICE_URL: "http://notification-service:8080"
+      REDIS_URL: "redis:6379"
+    depends_on:
+      db:
+        condition: service_healthy
+      user-service:
+        condition: service_started
+      notification-service:
+        condition: service_started
+    networks:
+      - club-network
+
+  gateway:
+    build: ./gateway
+    container_name: api-gateway
+    ports:
+      - "8080:80"
+    depends_on:
+      - user-service
+      - booking-service
+      - notification-service
+    networks:
+      - club-network
+
 volumes:
   db_data:
+  redis_data:
 
 networks:
   club-network:
