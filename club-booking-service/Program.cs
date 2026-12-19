@@ -1,34 +1,76 @@
+using club_booking_service.Data;
+using club_booking_service.Models;
+using Microsoft.EntityFrameworkCore;
+
 var builder = WebApplication.CreateBuilder(args);
 
-// Add services to the container.
+// Подключаем PostgreSQL
+builder.Services.AddDbContext<AppDbContext>(options =>
+    options.UseNpgsql(builder.Configuration.GetConnectionString("DefaultConnection")));
 
 var app = builder.Build();
 
-// Configure the HTTP request pipeline.
-
-app.UseHttpsRedirection();
-
-var summaries = new[]
+// Создаём БД при запуске (для простоты)
+using (var scope = app.Services.CreateScope())
 {
-    "Freezing", "Bracing", "Chilly", "Cool", "Mild", "Warm", "Balmy", "Hot", "Sweltering", "Scorching"
-};
+    var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+    db.Database.EnsureCreated();
+}
 
-app.MapGet("/weatherforecast", () =>
+// Health-check
+app.MapGet("/health", () => new
 {
-    var forecast = Enumerable.Range(1, 5).Select(index =>
-        new WeatherForecast
-        (
-            DateOnly.FromDateTime(DateTime.Now.AddDays(index)),
-            Random.Shared.Next(-20, 55),
-            summaries[Random.Shared.Next(summaries.Length)]
-        ))
-        .ToArray();
-    return forecast;
+    status = "ok",
+    service = "club-booking-service",
+    timestamp = DateTime.UtcNow
+});
+
+// GET /bookings — список всех бронирований
+app.MapGet("/bookings", async (AppDbContext db) =>
+{
+    return await db.Bookings.ToListAsync();
+});
+
+// GET /bookings/{id} — одно бронирование
+app.MapGet("/bookings/{id:int}", async (int id, AppDbContext db) =>
+{
+    var booking = await db.Bookings.FindAsync(id);
+    return booking is not null ? Results.Ok(booking) : Results.NotFound();
+});
+
+// POST /bookings — создать бронирование
+app.MapPost("/bookings", async (Booking booking, AppDbContext db) =>
+{
+    db.Bookings.Add(booking);
+    await db.SaveChangesAsync();
+    return Results.Created($"/bookings/{booking.Id}", booking);
+});
+
+// PUT /bookings/{id} — обновить бронирование
+app.MapPut("/bookings/{id:int}", async (int id, Booking updatedBooking, AppDbContext db) =>
+{
+    var booking = await db.Bookings.FindAsync(id);
+    if (booking is null) return Results.NotFound();
+
+    booking.SeatId = updatedBooking.SeatId;
+    booking.UserName = updatedBooking.UserName;
+    booking.StartTime = updatedBooking.StartTime;
+    booking.EndTime = updatedBooking.EndTime;
+    booking.Status = updatedBooking.Status;
+
+    await db.SaveChangesAsync();
+    return Results.Ok(booking);
+});
+
+// DELETE /bookings/{id} — удалить бронирование
+app.MapDelete("/bookings/{id:int}", async (int id, AppDbContext db) =>
+{
+    var booking = await db.Bookings.FindAsync(id);
+    if (booking is null) return Results.NotFound();
+
+    db.Bookings.Remove(booking);
+    await db.SaveChangesAsync();
+    return Results.NoContent();
 });
 
 app.Run();
-
-internal record WeatherForecast(DateOnly Date, int TemperatureC, string? Summary)
-{
-    public int TemperatureF => 32 + (int)(TemperatureC / 0.5556);
-}
